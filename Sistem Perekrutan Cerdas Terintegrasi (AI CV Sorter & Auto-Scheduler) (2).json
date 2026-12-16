@@ -1,0 +1,543 @@
+{
+  "name": "Sistem Perekrutan Cerdas Terintegrasi (AI CV Sorter & Auto-Scheduler)",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {},
+        "options": {
+          "dataPropertyAttachmentsPrefixName": "attachment_",
+          "downloadAttachments": true
+        }
+      },
+      "id": "3405db31-64e0-496e-97f4-c559ceb05429",
+      "name": "Gmail Trigger (Email Masuk CV)",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -336,
+        96
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "0utEnFQMMLushmrj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment_0",
+        "options": {}
+      },
+      "id": "83b9c222-dd02-4e62-a8c1-997a51dda2af",
+      "name": "Extract Text dari CV",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "getAll",
+        "databaseId": {
+          "__rl": true,
+          "value": "421ddd61-c574-80ea-94a0-d4e267c2d35f",
+          "mode": "list",
+          "cachedResultName": "NOTION_JOB_DESK_DATABASE_ID",
+          "cachedResultUrl": "https://app.notion.com/p/421ddd61c57480ea94a0d4e267c2d35f"
+        },
+        "returnAll": true,
+        "options": {}
+      },
+      "id": "6548c2aa-505d-43dd-98a9-646a236b2128",
+      "name": "Notion (Ambil Job Desk)",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [
+        112,
+        96
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "69eFxgBvErWogBYP",
+          "name": "Notion account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst gmailData = $('Gmail Trigger (Email Masuk CV)').first().json;\n\nreturn items.map((item) => {\n  const rawContent =\n    item.json.text ??\n    item.json.response ??\n    item.json.output ??\n    item.json.choices?.[0]?.message?.content ??\n    '{}';\n\n  const cleaned = typeof rawContent === 'string'\n    ? rawContent.replace(/```json|```/gi, '').trim()\n    : JSON.stringify(rawContent);\n\n  const parsed = JSON.parse(cleaned);\n  const score = Number(parsed.score ?? 0);\n  const isPassed = Boolean(parsed.passed) && score >= 75;\n\n  const fullName = parsed.full_name || gmailData.from?.text || 'Kandidat';\n  const email = parsed.email || gmailData.from?.value?.[0]?.address || '';\n  const appliedRole = parsed.applied_role || gmailData.subject || 'Posisi dilamar';\n  const summary = parsed.summary || '';\n  const rejectionReason = parsed.rejection_reason || '';\n\n  return {\n    json: {\n      full_name: fullName,\n      email: email,\n      applied_role: appliedRole,\n      score: score,\n      passed: isPassed,\n      summary: summary,\n      rejection_reason: rejectionReason,\n      \"Candidate Name\": fullName,\n      \"Email\": email,\n      \"Applied Role\": appliedRole,\n      \"AI Score\": score,\n      \"Status\": isPassed ? 'Lolos' : 'Tidak Lolos',\n      \"AI Summary\": summary,\n      \"Rejection Reason\": rejectionReason\n    }\n  };\n});"
+      },
+      "id": "7a9091c5-9baa-4bbf-a43d-c22a426f44d5",
+      "name": "Parse Hasil AI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "cond-passed-true",
+              "leftValue": "={{ $json.passed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "62efd501-c81f-4877-a873-9e79ef61977f",
+      "name": "Switch / IF (Lolos vs Gagal)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        864,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "list",
+          "value": "primary"
+        },
+        "start": "={{ $now.setZone('Asia/Jakarta').plus({ days: 2 }).set({ hour: 10, minute: 0, second: 0 }).toISO() }}",
+        "end": "={{ $now.setZone('Asia/Jakarta').plus({ days: 2 }).set({ hour: 10, minute: 45, second: 0 }).toISO() }}",
+        "additionalFields": {
+          "attendees": [
+            "={{ $json.email }}"
+          ],
+          "description": "=Wawancara kandidat {{ $json.full_name }} (Skor AI: {{ $json.score }}/100)",
+          "summary": "=Wawancara {{ $json.applied_role }} - {{ $json.full_name }}"
+        }
+      },
+      "id": "42dec084-922a-4bd7-9ea0-b4323c591e8a",
+      "name": "Google Calendar (Buat Jadwal)",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.2,
+      "position": [
+        1104,
+        -32
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "G3ROCT9dlnTCOoQX",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Gmail Trigger (Email Masuk CV)').first().json.from.value[0].address }}",
+        "subject": "=Undangan Wawancara - {{ $('Parse Hasil AI').item.json.applied_role }}",
+        "emailType": "text",
+        "message": "=Halo {{ $('Parse Hasil AI').item.json.full_name }},\n\nSelamat! CV Anda lolos tahap penyaringan awal untuk posisi {{ $('Parse Hasil AI').item.json.applied_role }} (Skor: {{ $('Parse Hasil AI').item.json.score }}/100).\n\nJadwal Wawancara (H+2): {{ $json.start?.dateTime ? DateTime.fromISO($json.start.dateTime).setZone('Asia/Jakarta').toFormat(\"dd LLLL yyyy, HH:mm 'WIB'\") : 'Cek undangan kalender Anda' }}\nLink Google Calendar: {{ $json.htmlLink || 'Cek undangan kalender Anda' }}\nLink Calendly (opsional): https://calendly.com/your-hr-link\n\nSalam,\nTim HRD",
+        "options": {}
+      },
+      "id": "d287ae7e-2523-449c-9da8-ebcb541eeb68",
+      "name": "Gmail (Kirim Link Wawancara)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1312,
+        -32
+      ],
+      "webhookId": "e9c6addd-180e-42e7-9f9c-88302a01e03b",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "0utEnFQMMLushmrj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Gmail Trigger (Email Masuk CV)').first().json.from.value[0].address }}",
+        "subject": "=Pembaruan Lamaran - {{ $('Parse Hasil AI').item.json.applied_role }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {}
+      },
+      "id": "5c57d5ca-1a0f-4ec0-92fa-541a89d02cda",
+      "name": "Gmail (Kirim Rejection Email)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1312,
+        224
+      ],
+      "webhookId": "33ed2b77-733d-498d-9d16-dda77997bce5",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "0utEnFQMMLushmrj",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1ATMRFgbZhF14RXrKIFuRmOuNIRJiVTIRpi38PkRV4ZI",
+          "mode": "list",
+          "cachedResultName": "Rekap_Kandidat_AI_Recruitment",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ATMRFgbZhF14RXrKIFuRmOuNIRJiVTIRpi38PkRV4ZI/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Candidates",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ATMRFgbZhF14RXrKIFuRmOuNIRJiVTIRpi38PkRV4ZI/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Candidate Name": "={{ $('Parse Hasil AI').item.json[\"Candidate Name\"] }}",
+            "Email": "={{ $('Parse Hasil AI').item.json[\"Email\"] }}",
+            "Applied Role": "={{ $('Parse Hasil AI').item.json[\"Applied Role\"] }}",
+            "AI Score": "={{ $('Parse Hasil AI').item.json[\"AI Score\"] }}",
+            "Status": "={{ $('Parse Hasil AI').item.json[\"Status\"] }}",
+            "AI Summary": "={{ $('Parse Hasil AI').item.json[\"AI Summary\"] }}",
+            "Rejection Reason": "={{ $('Parse Hasil AI').item.json[\"Rejection Reason\"] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Candidate Name",
+              "displayName": "Candidate Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Applied Role",
+              "displayName": "Applied Role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AI Score",
+              "displayName": "AI Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "AI Summary",
+              "displayName": "AI Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Rejection Reason",
+              "displayName": "Rejection Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1552,
+        112
+      ],
+      "id": "a650da26-31bb-423d-b67c-b8676bdeed7a",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "BNU2olAIFxr4cfI0",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Evaluasi CV kandidat berikut terhadap Job Desk yang diberikan.\nKembalikan HANYA JSON valid tanpa markdown atau teks tambahan dengan struktur persis seperti ini:\n{\n  \"full_name\": \"nama lengkap kandidat\",\n  \"email\": \"email kandidat\",\n  \"applied_role\": \"posisi yang dilamar\",\n  \"score\": 80,\n  \"passed\": true,\n  \"summary\": \"ringkasan evaluasi singkat\",\n  \"rejection_reason\": \"alasan penolakan jika tidak lolos, kosongkan jika lolos\"\n}\n\nKriteria Kelulusan: skor >= 75 berarti passed = true.\n\n=== DATA JOB DESK (NOTION) ===\n{{ JSON.stringify($('Notion (Ambil Job Desk)').all()) }}\n\n=== TEKS CV KANDIDAT ===\n{{ $('Extract Text dari CV').item.json.text }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        336,
+        96
+      ],
+      "id": "02701113-260a-40d4-93ef-c1b10db2c243",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        336,
+        288
+      ],
+      "id": "999f7480-69eb-4336-87b4-edf094b325be",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "LUKBtNDwdjjk8iie",
+          "name": "Google Gemini(PaLM) Api account 3"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Tulis email penolakan lamaran kerja dalam bahasa Indonesia yang sopan, empatik, dan singkat (maksimal 3 paragraf) tanpa subjek email.\nNama Kandidat: {{ $('Parse Hasil AI').item.json.full_name }}\nPosisi Dilamar: {{ $('Parse Hasil AI').item.json.applied_role }}\nAlasan Evaluasi: {{ $('Parse Hasil AI').item.json.rejection_reason }}",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        1040,
+        224
+      ],
+      "id": "fd2064d3-ce1b-4aba-b963-702a331fcfab",
+      "name": "Basic LLM Chain1"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        416
+      ],
+      "id": "a736d871-37c6-4d76-aeb7-121dbda59a8f",
+      "name": "Google Gemini Chat Model1",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "LUKBtNDwdjjk8iie",
+          "name": "Google Gemini(PaLM) Api account 3"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger (Email Masuk CV)": {
+      "main": [
+        [
+          {
+            "node": "Extract Text dari CV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text dari CV": {
+      "main": [
+        [
+          {
+            "node": "Notion (Ambil Job Desk)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notion (Ambil Job Desk)": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Hasil AI": {
+      "main": [
+        [
+          {
+            "node": "Switch / IF (Lolos vs Gagal)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch / IF (Lolos vs Gagal)": {
+      "main": [
+        [
+          {
+            "node": "Google Calendar (Buat Jadwal)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Basic LLM Chain1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Calendar (Buat Jadwal)": {
+      "main": [
+        [
+          {
+            "node": "Gmail (Kirim Link Wawancara)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail (Kirim Link Wawancara)": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail (Kirim Rejection Email)": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "Parse Hasil AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain1": {
+      "main": [
+        [
+          {
+            "node": "Gmail (Kirim Rejection Email)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "b419480a-f94c-4704-a1ec-90eb120223e3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "dc96f10ae7dc95d3c138575ba243a0a167923dbcb524841d451aadf9135d5fb3"
+  },
+  "nodeGroups": [],
+  "id": "1mlL910R9sNxbhuW",
+  "tags": []
+}
